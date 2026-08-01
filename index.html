@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="Auto-Checker">
-  <title>Auto Scanner</title>
+  <meta name="apple-mobile-web-app-title" content="Autohaus Radtke">
+  <title>Autohaus Radtke</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --bg-color: #F2F2F7;
@@ -38,43 +39,64 @@
     .card { background: var(--card-bg); border-radius: 14px; padding: 16px; margin-bottom: 20px; border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
     
     label { display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; }
-    input { width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-color); color: var(--text); margin-bottom: 4px; outline: none; }
+    input { width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-color); color: var(--text); margin-bottom: 14px; outline: none; }
     input:focus { border-color: var(--primary); }
     
-    .hint { font-size: 12px; color: var(--text-muted); margin-bottom: 16px; display: block; }
-
-    .btn { background: var(--primary); color: white; border: none; width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; }
+    .btn { background: var(--primary); color: white; border: none; width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
     .btn:active { opacity: 0.8; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-export { background: #34C759; color: white; border: none; padding: 8px 14px; font-size: 14px; border-radius: 8px; font-weight: 600; }
+
+    .scan-box { display: flex; gap: 8px; align-items: center; }
+    .scan-btn { width: auto; padding: 12px 16px; white-space: nowrap; margin-bottom: 14px; background: #34C759; }
 
     .car-item { position: relative; }
     .car-title { font-size: 18px; font-weight: 700; margin: 0 0 4px 0; }
     .car-subtitle { font-size: 14px; color: var(--text-muted); margin: 0 0 8px 0; }
     .vin-badge { font-family: monospace; background: var(--bg-color); padding: 4px 8px; border-radius: 6px; font-size: 13px; display: inline-block; letter-spacing: 0.5px; border: 1px solid var(--border); }
     .delete-btn { position: absolute; top: 16px; right: 16px; background: none; border: none; color: var(--danger); font-size: 14px; font-weight: 600; cursor: pointer; }
+    
+    #status { font-size: 12px; color: var(--primary); font-weight: 600; margin-bottom: 14px; text-align: center; display: none; }
   </style>
 </head>
 <body>
 
   <header>
-    <h1>Auto Scanner</h1>
+    <h1>Autohaus Radtke</h1>
     <button class="btn-export" onclick="exportPDF()">PDF Export</button>
   </header>
+
+  <!-- Versteckter Datei-Upload, der am iPhone die native Kamera erzwingt -->
+  <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display: none;" onchange="processPhoto(event)">
+
+  <!-- Autovervollständigungen -->
+  <datalist id="marken">
+    <option value="Opel">
+  </datalist>
+  <datalist id="modelle">
+    <option value="Mokka">
+    <option value="Insignia">
+    <option value="Adam">
+    <option value="Astra">
+  </datalist>
 
   <!-- FORMULAR -->
   <div class="card">
     <label>Fahrgestellnummer (FIN / VIN)</label>
-    <input type="text" id="vin" placeholder="Tippen & iPhone-Scanner nutzen" style="text-transform: uppercase;">
-    <span class="hint">💡 Tippe in das Feld und nutze das "Text scannen" Symbol der iPhone-Tastatur.</span>
+    <div class="scan-box">
+      <input type="text" id="vin" placeholder="17-stellige FIN" style="text-transform: uppercase;">
+      <button class="btn scan-btn" id="scanBtn" onclick="document.getElementById('cameraInput').click()">📷 Foto-Scan</button>
+    </div>
+    <div id="status">Analysiere Foto... Bitte warten ⏳</div>
 
     <label>Marke</label>
-    <input type="text" id="marke" placeholder="z. B. Opel">
+    <input type="text" id="marke" list="marken" placeholder="z. B. Opel">
 
     <label>Modell</label>
-    <input type="text" id="modell" placeholder="z. B. Mokka / Astra">
+    <input type="text" id="modell" list="modelle" placeholder="z. B. Mokka">
 
     <label>Ausstattungslinie</label>
-    <input type="text" id="ausstattung" placeholder="z. B. Selection / Innovation">
+    <input type="text" id="ausstattung" placeholder="z. B. Selection">
 
     <button class="btn" onclick="addCar()">Auto speichern</button>
   </div>
@@ -84,7 +106,7 @@
   <div id="carList"></div>
 
   <script>
-    let cars = JSON.parse(localStorage.getItem('saved_cars') || '[]');
+    let cars = JSON.parse(localStorage.getItem('radtke_cars') || '[]');
 
     function render() {
       const list = document.getElementById('carList');
@@ -101,7 +123,7 @@
           </div>
         `;
       });
-      localStorage.setItem('saved_cars', JSON.stringify(cars));
+      localStorage.setItem('radtke_cars', JSON.stringify(cars));
     }
 
     function addCar() {
@@ -131,10 +153,77 @@
       }
     }
 
+    // FOTO VERARBEITEN UND TEXT AUSLESEN
+    async function processPhoto(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const status = document.getElementById('status');
+      const scanBtn = document.getElementById('scanBtn');
+      const vinInput = document.getElementById('vin');
+
+      status.style.display = 'block';
+      status.innerText = 'Foto wird analysiert... Bitte warten ⏳';
+      scanBtn.disabled = true;
+
+      // Bild in Canvas laden, um es zu verkleinern (für schnellere Erkennung)
+      const img = new Image();
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const url = URL.createObjectURL(file);
+
+      img.onload = async () => {
+        // Skaliere Bild auf handliche Größe
+        const MAX_WIDTH = 1200;
+        let scale = 1;
+        if (img.width > MAX_WIDTH) {
+          scale = MAX_WIDTH / img.width;
+        }
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        
+        try {
+          // Tesseract starten mit speziellem Filter für FINs (kein I, O oder Q)
+          const worker = await Tesseract.createWorker('eng');
+          await worker.setParameters({
+            tessedit_char_whitelist: 'ABCDEFGHJKLMNPRSTUVWXYZ0123456789',
+          });
+          
+          const result = await worker.recognize(canvas);
+          await worker.terminate();
+
+          // Text bereinigen
+          const text = result.data.text.replace(/[\s\n-]/g, '').toUpperCase();
+          
+          // Suche exakt 17 Zeichen, die gültig für eine FIN sind
+          const match = text.match(/[A-HJ-NPR-Z0-9]{17}/);
+
+          if (match) {
+            vinInput.value = match[0];
+            status.innerText = 'Fahrgestellnummer erfolgreich erkannt! ✅';
+          } else {
+            // Falls keine 17 Zeichen gefunden wurden, zeige das beste Ergebnis
+            vinInput.value = text.substring(0, 17);
+            status.innerText = 'Konnte die Nummer nicht perfekt lesen. Bitte prüfen! ⚠️';
+          }
+        } catch (e) {
+          status.innerText = 'Fehler bei der Analyse. ❌';
+        }
+        
+        scanBtn.disabled = false;
+        setTimeout(() => { status.style.display = 'none'; }, 5000);
+        URL.revokeObjectURL(url);
+      };
+      
+      img.src = url;
+    }
+
     // PDF EXPORT
     function exportPDF() {
       if (cars.length === 0) {
-        alert('Keine Fahrzeuge zum Exportieren vorhanden.');
+        alert('Keine Fahrzeuge vorhanden.');
         return;
       }
 
@@ -142,7 +231,7 @@
       const doc = new jsPDF();
 
       doc.setFontSize(18);
-      doc.text("Fahrzeugliste", 14, 20);
+      doc.text("Autohaus Radtke - Fahrzeugliste", 14, 20);
       doc.setFontSize(10);
       doc.text(`Erstellt am: ${new Date().toLocaleDateString('de-DE')}`, 14, 26);
 
@@ -157,14 +246,14 @@
         doc.setFontSize(10);
         doc.setFont(undefined, 'normal');
         doc.text(`Ausstattung: ${car.ausstattung || '-'}`, 14, y + 6);
-        doc.text(`FIN/VIN: ${car.vin}`, 14, y + 12);
+        doc.text(`FIN: ${car.vin}`, 14, y + 12);
         
         doc.setDrawColor(200);
         doc.line(14, y + 16, 196, y + 16);
         y += 24;
       });
 
-      doc.save(`Fahrzeugliste_${new Date().toISOString().slice(0,10)}.pdf`);
+      doc.save(`Autohaus_Radtke_${new Date().toISOString().slice(0,10)}.pdf`);
     }
 
     render();
