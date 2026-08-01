@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Auto-Checker">
+  <title>Auto VIN Scanner</title>
+  <!-- PDF & OCR Bibliotheken -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      --bg-color: #F2F2F7;
+      --card-bg: #FFFFFF;
+      --primary: #007AFF;
+      --danger: #FF3B30;
+      --text: #1C1C1E;
+      --text-muted: #8E8E93;
+      --border: #E5E5EA;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-color: #000000;
+        --card-bg: #1C1C1E;
+        --primary: #0A84FF;
+        --danger: #FF453A;
+        --text: #FFFFFF;
+        --text-muted: #98989D;
+        --border: #2C2C2E;
+      }
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background-color: var(--bg-color); color: var(--text); margin: 0; padding: 16px; padding-top: calc(env(safe-area-inset-top) + 16px); padding-bottom: 40px; }
+    
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    h1 { font-size: 24px; font-weight: 700; margin: 0; }
+    
+    .card { background: var(--card-bg); border-radius: 14px; padding: 16px; margin-bottom: 20px; border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+    
+    label { display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; }
+    input { width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-color); color: var(--text); margin-bottom: 14px; outline: none; }
+    input:focus { border-color: var(--primary); }
+    
+    .btn { background: var(--primary); color: white; border: none; width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .btn:active { opacity: 0.8; }
+    .btn-secondary { background: var(--border); color: var(--text); }
+    .btn-export { background: #34C759; color: white; border: none; padding: 8px 14px; font-size: 14px; border-radius: 8px; font-weight: 600; }
+
+    .scan-box { display: flex; gap: 8px; align-items: center; }
+    .scan-btn { width: auto; padding: 12px 16px; white-space: nowrap; margin-bottom: 14px; }
+
+    .car-item { position: relative; }
+    .car-title { font-size: 18px; font-weight: 700; margin: 0 0 4px 0; }
+    .car-subtitle { font-size: 14px; color: var(--text-muted); margin: 0 0 8px 0; }
+    .vin-badge { font-family: monospace; background: var(--bg-color); padding: 4px 8px; border-radius: 6px; font-size: 13px; display: inline-block; letter-spacing: 0.5px; border: 1px solid var(--border); }
+    .delete-btn { position: absolute; top: 16px; right: 16px; background: none; border: none; color: var(--danger); font-size: 14px; font-weight: 600; cursor: pointer; }
+    
+    #scanner-container { display: none; position: fixed; inset: 0; background: black; z-index: 999; flex-direction: column; }
+    .video-wrapper { position: relative; width: 100%; height: 70%; display: flex; align-items: center; justify-content: center; }
+    video { width: 100%; height: 100%; object-fit: cover; }
+    .scan-target { position: absolute; width: 85%; height: 80px; border: 2px solid var(--primary); border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0,0,0,0.5); pointer-events: none; }
+    
+    .scanner-controls { padding: 20px; display: flex; flex-direction: column; gap: 10px; background: black; flex: 1; justify-content: center; }
+    .status-text { color: white; text-align: center; font-size: 14px; min-height: 20px; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Auto Scanner</h1>
+    <button class="btn-export" onclick="exportPDF()">PDF Export</button>
+  </header>
+
+  <!-- FORMULAR -->
+  <div class="card">
+    <label>Fahrgestellnummer (FIN / VIN)</label>
+    <div class="scan-box">
+      <input type="text" id="vin" placeholder="17-stellige FIN" style="text-transform: uppercase;">
+      <button class="btn scan-btn" onclick="startScanner()">📷 FIN Scannen</button>
+    </div>
+
+    <label>Marke</label>
+    <input type="text" id="marke" placeholder="z. B. Opel">
+
+    <label>Modell</label>
+    <input type="text" id="modell" placeholder="z. B. Astra">
+
+    <label>Ausstattungslinie</label>
+    <input type="text" id="ausstattung" placeholder="z. B. GS Line / Innovation">
+
+    <button class="btn" onclick="addCar()">Auto speichern</button>
+  </div>
+
+  <!-- LISTE -->
+  <h2 font-size="18px">Erfasste Fahrzeuge (<span id="count">0</span>)</h2>
+  <div id="carList"></div>
+
+  <!-- KAMERA OVERLAY -->
+  <div id="scanner-container">
+    <div class="video-wrapper">
+      <video id="video" playsinline></video>
+      <div class="scan-target"></div>
+    </div>
+    <div class="scanner-controls">
+      <div class="status-text" id="status">Nummer im Rahmen ausrichten & auslesen</div>
+      <button class="btn" id="captureBtn" onclick="readTextFromCamera()">Text auslesen</button>
+      <button class="btn btn-secondary" onclick="stopScanner()">Abbrechen</button>
+    </div>
+  </div>
+
+  <script>
+    let cars = JSON.parse(localStorage.getItem('saved_cars') || '[]');
+    let videoStream = null;
+
+    function render() {
+      const list = document.getElementById('carList');
+      document.getElementById('count').innerText = cars.length;
+      list.innerHTML = '';
+
+      cars.forEach((car, index) => {
+        list.innerHTML += `
+          <div class="card car-item">
+            <button class="delete-btn" onclick="deleteCar(${index})">Löschen</button>
+            <h3 class="car-title">${car.marke} ${car.modell}</h3>
+            <p class="car-subtitle">${car.ausstattung || 'Keine Ausstattung angegeben'}</p>
+            <div class="vin-badge">FIN: ${car.vin}</div>
+          </div>
+        `;
+      });
+      localStorage.setItem('saved_cars', JSON.stringify(cars));
+    }
+
+    function addCar() {
+      const vin = document.getElementById('vin').value.trim().toUpperCase();
+      const marke = document.getElementById('marke').value.trim();
+      const modell = document.getElementById('modell').value.trim();
+      const ausstattung = document.getElementById('ausstattung').value.trim();
+
+      if (!vin || !marke || !modell) {
+        alert('Bitte mindestens FIN, Marke und Modell ausfüllen.');
+        return;
+      }
+
+      cars.unshift({ vin, marke, modell, ausstattung });
+      render();
+
+      document.getElementById('vin').value = '';
+      document.getElementById('marke').value = '';
+      document.getElementById('modell').value = '';
+      document.getElementById('ausstattung').value = '';
+    }
+
+    function deleteCar(index) {
+      if (confirm('Fahrzeug wirklich löschen?')) {
+        cars.splice(index, 1);
+        render();
+      }
+    }
+
+    // KAMERA & TEXT SCANNER (OCR)
+    async function startScanner() {
+      const container = document.getElementById('scanner-container');
+      const video = document.getElementById('video');
+      document.getElementById('status').innerText = 'Nummer im Rahmen ausrichten & auslesen';
+      document.getElementById('captureBtn').disabled = false;
+      container.style.display = 'flex';
+
+      try {
+        videoStream = await navigator.mediaDevices.getUserMedia({ 
+          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } 
+        });
+        video.srcObject = videoStream;
+        await video.play();
+      } catch (err) {
+        alert('Kamerazugriff fehlgeschlagen: ' + err.message);
+        stopScanner();
+      }
+    }
+
+    async function readTextFromCamera() {
+      const video = document.getElementById('video');
+      const status = document.getElementById('status');
+      const captureBtn = document.getElementById('captureBtn');
+
+      captureBtn.disabled = true;
+      status.innerText = 'Lese Fahrgestellnummer...';
+
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      try {
+        const worker = await Tesseract.createWorker('eng');
+        await worker.setParameters({
+          tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+        });
+        const ret = await worker.recognize(canvas);
+        await worker.terminate();
+
+        const text = ret.data.text.replace(/[\s\n-]/g, '').toUpperCase();
+        // Sucht nach einer genau 17-stelligen Alphanumerischen Zeichenfolge
+        const match = text.match(/[A-Z0-9]{17}/);
+
+        if (match) {
+          document.getElementById('vin').value = match[0];
+          stopScanner();
+        } else {
+          status.innerText = 'Keine 17-stellige FIN erkannt. Bitte näher rangehen & erneut versuchen.';
+          captureBtn.disabled = false;
+        }
+      } catch (e) {
+        status.innerText = 'Fehler beim Scannen. Bitte nochmal tippen.';
+        captureBtn.disabled = false;
+      }
+    }
+
+    function stopScanner() {
+      if (videoStream) {
+        videoStream.getTracks().forEach(track => track.stop());
+      }
+      document.getElementById('scanner-container').style.display = 'none';
+    }
+
+    // PDF EXPORT
+    function exportPDF() {
+      if (cars.length === 0) {
+        alert('Keine Fahrzeuge zum Exportieren vorhanden.');
+        return;
+      }
+
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+
+      doc.setFontSize(18);
+      doc.text("Fahrzeugliste Autohaus-Besuch", 14, 20);
+      doc.setFontSize(10);
+      doc.text(`Erstellt am: ${new Date().toLocaleDateString('de-DE')}`, 14, 26);
+
+      let y = 38;
+      cars.forEach((car, i) => {
+        if (y > 270) { doc.addPage(); y = 20; }
+        
+        doc.setFontSize(12);
+        doc.setFont(undefined, 'bold');
+        doc.text(`${i + 1}. ${car.marke} ${car.modell}`, 14, y);
+        
+        doc.setFontSize(10);
+        doc.setFont(undefined, 'normal');
+        doc.text(`Ausstattung: ${car.ausstattung || '-'}`, 14, y + 6);
+        doc.text(`FIN/VIN: ${car.vin}`, 14, y + 12);
+        
+        doc.setDrawColor(200);
+        doc.line(14, y + 16, 196, y + 16);
+        y += 24;
+      });
+
+      doc.save(`Fahrzeugliste_${new Date().toISOString().slice(0,10)}.pdf`);
+    }
+
+    render();
+  </script>
+</body>
+</html>
