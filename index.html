@@ -6,10 +6,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Auto-Checker">
-  <title>Auto VIN Scanner</title>
-  <!-- PDF & OCR Bibliotheken -->
+  <title>Auto Scanner</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --bg-color: #F2F2F7;
@@ -40,30 +38,20 @@
     .card { background: var(--card-bg); border-radius: 14px; padding: 16px; margin-bottom: 20px; border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
     
     label { display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; }
-    input { width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-color); color: var(--text); margin-bottom: 14px; outline: none; }
+    input { width: 100%; padding: 12px; font-size: 16px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-color); color: var(--text); margin-bottom: 4px; outline: none; }
     input:focus { border-color: var(--primary); }
     
-    .btn { background: var(--primary); color: white; border: none; width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
-    .btn:active { opacity: 0.8; }
-    .btn-secondary { background: var(--border); color: var(--text); }
-    .btn-export { background: #34C759; color: white; border: none; padding: 8px 14px; font-size: 14px; border-radius: 8px; font-weight: 600; }
+    .hint { font-size: 12px; color: var(--text-muted); margin-bottom: 16px; display: block; }
 
-    .scan-box { display: flex; gap: 8px; align-items: center; }
-    .scan-btn { width: auto; padding: 12px 16px; white-space: nowrap; margin-bottom: 14px; }
+    .btn { background: var(--primary); color: white; border: none; width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border-radius: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; }
+    .btn:active { opacity: 0.8; }
+    .btn-export { background: #34C759; color: white; border: none; padding: 8px 14px; font-size: 14px; border-radius: 8px; font-weight: 600; }
 
     .car-item { position: relative; }
     .car-title { font-size: 18px; font-weight: 700; margin: 0 0 4px 0; }
     .car-subtitle { font-size: 14px; color: var(--text-muted); margin: 0 0 8px 0; }
     .vin-badge { font-family: monospace; background: var(--bg-color); padding: 4px 8px; border-radius: 6px; font-size: 13px; display: inline-block; letter-spacing: 0.5px; border: 1px solid var(--border); }
     .delete-btn { position: absolute; top: 16px; right: 16px; background: none; border: none; color: var(--danger); font-size: 14px; font-weight: 600; cursor: pointer; }
-    
-    #scanner-container { display: none; position: fixed; inset: 0; background: black; z-index: 999; flex-direction: column; }
-    .video-wrapper { position: relative; width: 100%; height: 70%; display: flex; align-items: center; justify-content: center; }
-    video { width: 100%; height: 100%; object-fit: cover; }
-    .scan-target { position: absolute; width: 85%; height: 80px; border: 2px solid var(--primary); border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0,0,0,0.5); pointer-events: none; }
-    
-    .scanner-controls { padding: 20px; display: flex; flex-direction: column; gap: 10px; background: black; flex: 1; justify-content: center; }
-    .status-text { color: white; text-align: center; font-size: 14px; min-height: 20px; }
   </style>
 </head>
 <body>
@@ -76,19 +64,17 @@
   <!-- FORMULAR -->
   <div class="card">
     <label>Fahrgestellnummer (FIN / VIN)</label>
-    <div class="scan-box">
-      <input type="text" id="vin" placeholder="17-stellige FIN" style="text-transform: uppercase;">
-      <button class="btn scan-btn" onclick="startScanner()">📷 FIN Scannen</button>
-    </div>
+    <input type="text" id="vin" placeholder="Tippen & iPhone-Scanner nutzen" style="text-transform: uppercase;">
+    <span class="hint">💡 Tippe in das Feld und nutze das "Text scannen" Symbol der iPhone-Tastatur.</span>
 
     <label>Marke</label>
     <input type="text" id="marke" placeholder="z. B. Opel">
 
     <label>Modell</label>
-    <input type="text" id="modell" placeholder="z. B. Astra">
+    <input type="text" id="modell" placeholder="z. B. Mokka / Astra">
 
     <label>Ausstattungslinie</label>
-    <input type="text" id="ausstattung" placeholder="z. B. GS Line / Innovation">
+    <input type="text" id="ausstattung" placeholder="z. B. Selection / Innovation">
 
     <button class="btn" onclick="addCar()">Auto speichern</button>
   </div>
@@ -97,22 +83,8 @@
   <h2 font-size="18px">Erfasste Fahrzeuge (<span id="count">0</span>)</h2>
   <div id="carList"></div>
 
-  <!-- KAMERA OVERLAY -->
-  <div id="scanner-container">
-    <div class="video-wrapper">
-      <video id="video" playsinline></video>
-      <div class="scan-target"></div>
-    </div>
-    <div class="scanner-controls">
-      <div class="status-text" id="status">Nummer im Rahmen ausrichten & auslesen</div>
-      <button class="btn" id="captureBtn" onclick="readTextFromCamera()">Text auslesen</button>
-      <button class="btn btn-secondary" onclick="stopScanner()">Abbrechen</button>
-    </div>
-  </div>
-
   <script>
     let cars = JSON.parse(localStorage.getItem('saved_cars') || '[]');
-    let videoStream = null;
 
     function render() {
       const list = document.getElementById('carList');
@@ -159,72 +131,6 @@
       }
     }
 
-    // KAMERA & TEXT SCANNER (OCR)
-    async function startScanner() {
-      const container = document.getElementById('scanner-container');
-      const video = document.getElementById('video');
-      document.getElementById('status').innerText = 'Nummer im Rahmen ausrichten & auslesen';
-      document.getElementById('captureBtn').disabled = false;
-      container.style.display = 'flex';
-
-      try {
-        videoStream = await navigator.mediaDevices.getUserMedia({ 
-          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } 
-        });
-        video.srcObject = videoStream;
-        await video.play();
-      } catch (err) {
-        alert('Kamerazugriff fehlgeschlagen: ' + err.message);
-        stopScanner();
-      }
-    }
-
-    async function readTextFromCamera() {
-      const video = document.getElementById('video');
-      const status = document.getElementById('status');
-      const captureBtn = document.getElementById('captureBtn');
-
-      captureBtn.disabled = true;
-      status.innerText = 'Lese Fahrgestellnummer...';
-
-      const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-      try {
-        const worker = await Tesseract.createWorker('eng');
-        await worker.setParameters({
-          tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
-        });
-        const ret = await worker.recognize(canvas);
-        await worker.terminate();
-
-        const text = ret.data.text.replace(/[\s\n-]/g, '').toUpperCase();
-        // Sucht nach einer genau 17-stelligen Alphanumerischen Zeichenfolge
-        const match = text.match(/[A-Z0-9]{17}/);
-
-        if (match) {
-          document.getElementById('vin').value = match[0];
-          stopScanner();
-        } else {
-          status.innerText = 'Keine 17-stellige FIN erkannt. Bitte näher rangehen & erneut versuchen.';
-          captureBtn.disabled = false;
-        }
-      } catch (e) {
-        status.innerText = 'Fehler beim Scannen. Bitte nochmal tippen.';
-        captureBtn.disabled = false;
-      }
-    }
-
-    function stopScanner() {
-      if (videoStream) {
-        videoStream.getTracks().forEach(track => track.stop());
-      }
-      document.getElementById('scanner-container').style.display = 'none';
-    }
-
     // PDF EXPORT
     function exportPDF() {
       if (cars.length === 0) {
@@ -236,7 +142,7 @@
       const doc = new jsPDF();
 
       doc.setFontSize(18);
-      doc.text("Fahrzeugliste Autohaus-Besuch", 14, 20);
+      doc.text("Fahrzeugliste", 14, 20);
       doc.setFontSize(10);
       doc.text(`Erstellt am: ${new Date().toLocaleDateString('de-DE')}`, 14, 26);
 
